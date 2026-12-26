@@ -79,7 +79,7 @@ Builds from `v1.4.0` through `v1.4.7` did not write a `version.json` file. When 
 
 ### How to upgrade
 
-1. Download `ProjectZeroControl.exe` from the [Releases](https://github.com/SoimulAuriu2/project-zero-control/releases/latest) page (or from the main [Project Zero Releases](https://github.com/SoimulAuriu2/project-zero/releases/latest) page).
+1. Download `ProjectZeroControl.exe` from the [Releases](https://github.com/SoimulAuriu2/project-zero-control/releases/latest) page.
 2. Right-click `ProjectZeroControl.exe` and choose **Run as administrator**.
 3. On the **Updates** tab, click **Check GitHub**, then click **Update now (keep all data & apps)**.
 
