@@ -59,7 +59,7 @@ All system directories (`Windows`, `Program Files`, logs, and icons) are resolve
     <td width="50%">
       <img src="docs/screenshots/control-tweaks.png" alt="Project Zero Control Tweaks and privacy screen with category filters and search" />
       <br />
-      <sub><strong>Tweaks &amp; privacy</strong> reads live registry state across 20 toggles with category filters, instant search, and a jump button to Review &amp; apply.</sub>
+      <sub><strong>Tweaks &amp; privacy</strong> reads live registry state across 30 toggles with category filters, instant search, and a jump button to Review &amp; apply.</sub>
     </td>
     <td width="50%">
       <img src="docs/screenshots/control-apps.png" alt="Project Zero Control Apps and recovery screen with Winget starter apps" />
@@ -104,7 +104,7 @@ Your personal files, installed apps, drivers, Microsoft Defender, Windows Update
 | :--- | :--- |
 | **Updates** | Detects the installed build (including legacy `v1.4.0`–`v1.4.7`), checks GitHub Releases, verifies `SHA256SUMS.txt`, and applies update packs in place with live progress. |
 | **Icons** | Previews installed Titanium-Slate icons, toggles the `ProjectZeroIconSync` task, syncs and rebuilds the icon cache on demand, restores stock Windows icons, and re-tints all 46 `.ico` files from `Icons\Originals`. |
-| **Tweaks & privacy** | Reads live state for 20 Appearance, Explorer, Privacy, Edge, Power, and Storage toggles. Changes stage instead of writing immediately, with category filters and instant search. |
+| **Tweaks & privacy** | Reads live state for 30 Appearance, Explorer, Privacy, Edge, Power, and Storage toggles. Changes stage instead of writing immediately, with category filters and instant search. |
 | **Apps & recovery** | Queues 15 starter apps for silent installation via Microsoft Winget (with `PATH` and `WindowsApps` lookup), repairs the Windows Settings app, restores stock defaults, and opens the install and log folders. |
 | **Review & apply** | Lists every staged tweak, icon finish, sync task change, and Winget app as a `From -> To` row. Remove individual rows, discard everything, or apply the batch asynchronously in one pass. |
 
