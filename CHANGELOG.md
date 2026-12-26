@@ -2,6 +2,18 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.8] - 2026-12-26
+
+### Security
+- **Hardened GitHub updater & checksum verification**: Replaced ad-hoc JSON parsing with `DataContractJsonSerializer`, added `GetTrustedAsync` with manual redirect handling (up to 5 HTTPS hops validated against repo-scoped prefixes), anchored `SHA256SUMS.txt` matching, staged updates in an admin-only subfolder under `InstallDir`, extracted directly from `MemoryStream` to eliminate disk TOCTOU, and added self-update rollback on copy failure.
+- **Medium-IL File Explorer relaunch**: `ClearAndRefreshIconCache` now duplicates an existing Explorer primary token (`OpenProcessToken` + `DuplicateTokenEx` + `CreateProcessWithTokenW`) so restarted `explorer.exe` remains at Medium Integrity Level instead of inheriting elevation.
+- **Safe URL & task XML handling**: Validated release page URLs with `IsTrustedReleasePageUrl` before launching the browser, ensured `InstallIconSyncTask` copies itself into `InstallDir` before creating the `HighestAvailable` scheduled task, and wrote task XML to a `Guid`-named file inside `InstallDir` cleaned up in `finally`.
+
+### Fixed
+- **Symmetric tweak & restore cleanup**: Turning OFF `disable-telemetry`, `disable-ads`, `disable-bing-search`, `disable-copilot`, `disable-gamedvr`, `storage-sense`, and `disable-location` now clears companion keys cleanly; `RestoreAllDefaults` clears `AppPrivacy`, `LocationAndSensors`, Activity History, Remote Assistance, and `ConfigureStartPins`, resets `ConsentStore` values to `"Allow"`, and restores `edgeupdate` `Start = 2`.
+- **Reliability & UI safety**: Added 32-bit unsigned overflow checking in `TintIcoBytes`, `try/catch` around `TaskbarDa`, `Kill()` on timed-out helper processes, `FinalReleaseComObject` for `WScript.Shell`, process handle disposal, navigation locking while `Review & apply` is running, and `WingetCornerWindow` closing/disposal guards.
+- Synchronized version labels and `CurrentAppVersion` to `1.5.8`.
+
 ## [1.5.7] - 2026-12-26
 
 ### Fixed
