@@ -19,8 +19,10 @@ Companion updater, icon sync tool, and tweak manager for Project Zero Windows 11
 
 <p>
   <a href="#screenshots">Screenshots</a> &nbsp;&middot;&nbsp;
+  <a href="#supported-windows-11-versions">Windows versions</a> &nbsp;&middot;&nbsp;
   <a href="#upgrading-from-v140--v147-or-v150">Upgrade guide</a> &nbsp;&middot;&nbsp;
   <a href="#what-you-can-control">Features</a> &nbsp;&middot;&nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp;&middot;&nbsp;
   <a href="#verify-download-sha-256">Verify download</a> &nbsp;&middot;&nbsp;
   <a href="#building-from-source">Build from source</a> &nbsp;&middot;&nbsp;
   <a href="SECURITY.md">Security</a>
@@ -43,7 +45,7 @@ All system directories (`Windows`, `Program Files`, logs, and icons) are resolve
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/control-updates.png" alt="Project Zero Control Updates screen showing v1.5.5, SHA-256 verification badge, and build metrics" width="880" />
+  <img src="docs/screenshots/control-updates.png" alt="Project Zero Control Updates screen showing SHA-256 verification badge and build metrics" width="880" />
 </p>
 
 <table>
@@ -72,6 +74,19 @@ All system directories (`Windows`, `Program Files`, logs, and icons) are resolve
     </td>
   </tr>
 </table>
+
+---
+
+## Supported Windows 11 versions
+
+Project Zero Control runs on **Windows 11 22H2 (22621), 23H2 (22631), 24H2 (26100), 25H2 (26200), 26H2 (26300)**, and is built to carry forward to future feature updates (**27H2+**):
+
+- Targets inbox `.NET Framework 4.7.2` with zero external runtime dependencies.
+- Resolves `Windows`, `Program Files`, logs, and icon directories dynamically at runtime (works on any drive letter).
+- Manages custom icons purely through Registry keys, CLSIDs, shortcuts, and `desktop.ini` (never patches `shell32.dll` or `imageres.dll`), so Windows Updates and `sfc /scannow` stay clean.
+- Verified end-to-end on Windows 11 Pro 26H2 (build 26300), including live in-place upgrading from `v1.5.4` to `v1.5.6` on read-only ISO-copied files, icon tinting/reverting, live tweak toggles, and Winget installed-app detection.
+
+If a future Windows 11 release changes a specific inbox ProgID or Group Policy key, that individual toggle skips safely without breaking the rest of the app.
 
 ---
 

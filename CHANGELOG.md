@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
+
+## [1.5.7] - 2026-12-26
+
+### Fixed
+- **Invalid `winget source update` flag (`0x8A150002`)**: Removed the unsupported `--accept-source-agreements` flag from `winget source update` in `ControlEngine.InstallWingetAppsAsync`.
+- **Fallback version labels**: Synchronized `CurrentAppVersion` and `MainWindow.xaml` initial placeholder labels to `1.5.7`.
+
+### Changed
+- Added a **Supported Windows 11 versions** section to `README.md` documenting compatibility across `22H2`, `23H2`, `24H2`, `25H2`, `26H2`, and future `27H2+` builds, and linked `CHANGELOG.md` from the header navigation.
+
+## [1.5.6] - 2026-12-26
+
+### Fixed
+- **Read-only UDF ISO file attribute bug caught in live VM testing**: Files copied from a read-only UDF ISO (`$OEM$`) kept `FileAttributes.ReadOnly` (`A R`), causing live in-place updates and icon tinting to fail with `Access to the path 'C:\Windows\Web\ProjectZero\Icons\app-default.ico' is denied`. Added `ClearReadOnly` before and after every file copy, write, move, and delete in `ControlEngine.cs`.
+- Verified end-to-end inside VirtualBox on Windows 11 Pro 26H2 (build `26300`): live `v1.5.4` -> `v1.5.6` upgrade on untouched read-only ISO files, self-restart into green `Up to date`, Anodized Violet (`#8B5CF6`) tinting and revert to Default, live tweak state (`26 / 30 active`), and `VLC` detected as `Installed`.
+
+## [1.5.5] - 2026-12-26
+
+### Changed
+- Refined the `Review & apply` sidebar counter badge so numbers sit cleanly without clipping.
+- Upgraded native screenshots across all five tabs and added the 1080p walkthrough GIF (`docs/assets/control-demo.gif`).
+- Synchronized version metadata with Project Zero `v1.5.5`.
+
+## [1.5.4] - 2026-12-26
+
+### Fixed
+- Resolved a `CloudContent` tweak clash during live state reads.
+- Tightened `voidtools.Everything` installed-app detection so it reports accurately on Program Files installs.
+- Added an explicit **Restart Control now** button after in-place updates finish.
+- Updated README with v1.5.4 screenshots and details.
+
+## [1.5.3] - 2026-12-26
+
+### Added
+- **Full stock Windows 11 icon restoration**: Expanded `RestoreStockIcons` to restore stock `HKLM` ProgID `DefaultIcon` values changed by earlier builds (plus `Shell Icons` index 2 exclusion).
+- **Live anodized icon tint preview**: Compare `Current` vs `Preview` across 8 icons before staging changes.
+- **Installed starter app detection**: Checks Winget and common install paths to mark already-installed apps and prevent duplicate installs.
+- **Floating Winget corner installer**: Dark Obsidian Graphite bottom-right progress window (`WingetCornerWindow`) with cancel and minimize controls.
+- **30 live reversible tweaks** and automatic GitHub release check on startup.
+
+## [1.5.2] - 2026-12-26
+
+### Added
+- Added **Google Chrome**, **OBS Studio**, and **WinRAR** to the starter apps list (15 curated Winget apps total).
+
+## [1.5.1] - 2026-12-26
+
+### Added
+- **`Review & apply` tab**: Stages tweaks, icon finishes, sync task toggles, and Winget apps with `From -> To` diffs before applying asynchronously in one batch.
+- **Obsidian Graphite UI redesign** with GPU-composited transitions (`MotionHelper`).
+- **`SECURITY.md`**: Release verification checklist, host allowlist, Zip Slip protection notes, and vulnerability reporting instructions.
+- Added native HiDPI screenshots and the `v1.4.0`-`v1.4.7` upgrade guide to `README.md`.
+
+### Fixed
+- Hardened update downloader host validation, Zip Slip path guards, async UI responsiveness, and the Updates navigation icon.
+
+## [1.5.0] - 2026-12-26
+
+### Added
+- Initial standalone release of **Project Zero Control** (`ProjectZeroControl.exe`, x64 `.NET Framework 4.7.2`).
+- Detects installed Project Zero builds (including legacy `v1.4.0`-`v1.4.7` installs without `version.json`), downloads SHA-256-verified `ProjectZero-UpdatePack-win-x64.zip` updates from GitHub in place, registers `ProjectZeroIconSync` (sign-in + Windows Update Event ID 19), provides one-click tweak toggles, repairs Windows Settings (`AppPrivacy\LetAppsRunInBackground=2` cleanup), and installs Winget starter apps.
