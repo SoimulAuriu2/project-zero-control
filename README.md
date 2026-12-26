@@ -39,7 +39,11 @@ All system directories (`Windows`, `Program Files`, logs, and icons) are resolve
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/control-updates.png" alt="Project Zero Control Updates screen showing v1.5.1, SHA-256 verification badge, and build metrics" width="880" />
+  <img src="docs/assets/control-demo.gif" alt="Project Zero Control 1080p walkthrough from Updates and live icon preview to Tweaks, Winget Apps, and Review & apply" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/control-updates.png" alt="Project Zero Control Updates screen showing v1.5.5, SHA-256 verification badge, and build metrics" width="880" />
 </p>
 
 <table>
@@ -71,9 +75,9 @@ All system directories (`Windows`, `Program Files`, logs, and icons) are resolve
 
 ---
 
-## Upgrading from v1.4.0 – v1.4.7 (or v1.5.0)
+## Upgrading from v1.4.0 – v1.4.7 (or v1.5.x)
 
-Yes, **Project Zero Control works on every `v1.4.x` installation from `v1.4.0` through `v1.4.7`**, as well as `v1.5.0` and stock Windows 11 PCs.
+Yes, **Project Zero Control works on every `v1.4.x` installation from `v1.4.0` through `v1.4.7`**, as well as older `v1.5.x` builds and stock Windows 11 PCs.
 
 Builds from `v1.4.0` through `v1.4.7` did not write a `version.json` file. When Control opens on one of those PCs, it checks for `C:\Windows\Setup\ProjectZero\setup-plan.json` or installed `.ico` files in `C:\Windows\Web\ProjectZero\Icons`, marks the system as a legacy build (labeled `v1.4.7` until updated), and unlocks the in-place upgrade to the latest `v1.5.x` release.
 
