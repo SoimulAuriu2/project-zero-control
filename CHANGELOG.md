@@ -2,6 +2,12 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.9] - 2026-12-26
+
+### Fixed
+- **Winget corner installer cross-thread `IsLoaded` crash (caught in live VM testing)**: In `WingetCornerWindow.xaml.cs`, checking WPF's `IsLoaded` property inside the background `reportProgress` callback threw `InvalidOperationException` off the UI thread before `Dispatcher.BeginInvoke`, leaving the corner card stuck at `0%` (`Preparing Microsoft Winget...`). Marked `_closing` as `volatile`, removed the off-thread `IsLoaded` check (keeping it strictly inside `Dispatcher.BeginInvoke`), and updated `catch (Exception ex)` to display real error messages on the card.
+- Synchronized version labels and `CurrentAppVersion` to `1.5.9`.
+
 ## [1.5.8] - 2026-12-26
 
 ### Security
