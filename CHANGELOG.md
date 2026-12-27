@@ -2,6 +2,12 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.15] - 2026-12-27
+
+### Fixed
+- **Winget corner progress stuck at `10%` until completion**: Replaced blocking `RunProcess` during Winget installs with live `StandardOutput` streaming (`\r`/`\n`), real byte-ratio download percentage parsing (`X MB / Y MB`), silent-install heartbeat ticks up to `95%`, and immediate `taskkill` cancellation when clicking Cancel.
+- Synchronized version labels and `CurrentAppVersion` to `1.5.15`.
+
 ## [1.5.14] - 2026-12-27
 
 ### Changed
