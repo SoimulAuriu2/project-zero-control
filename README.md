@@ -36,6 +36,14 @@ Project Zero Control runs as a single portable executable on any Windows 11 x64 
 
 All system directories (`Windows`, `Program Files`, logs, and icons) are resolved at runtime, so it works on any Windows drive letter and on stock Windows 11 installs.
 
+## Project Zero Ecosystem
+
+| Repository | Role |
+| :--- | :--- |
+| **[Project Zero (Zero Builder)](https://github.com/SoimulAuriu2/project-zero)** | Builds clean, bootable Windows 11 x64 ISOs from official Microsoft media without the ADK, with a native WinPE installer and first-boot setup. |
+| **[Project Zero Control](https://github.com/SoimulAuriu2/project-zero-control)** | Portable post-install companion for SHA-256 in-place updates, update-safe icon syncing/tinting, reversible system tweaks, and Winget starter apps. |
+| **[ZERO AURA](https://github.com/SoimulAuriu2/project-zero-aura)** | Optional, per-user desktop companion with zero `explorer.exe` DLL injection, adding a frosted Floating Dock, optional Custom Start Menu, 9 widgets, and snapshot rollback. |
+
 ---
 
 ## Screenshots
