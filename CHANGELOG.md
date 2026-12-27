@@ -2,6 +2,12 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.10] - 2026-12-27
+
+### Fixed
+- **Windows 11 `26H2` `Hide Widgets Button` OFF & `Diagnostic Data` OFF cleanup**: Windows 11 `26H2` denies `DeleteSubKeyTree` on `HKLM\SOFTWARE\Policies\Microsoft\Dsh` (`UnauthorizedAccessException`), leaving `AllowNewsAndInterests = 0` intact when toggling `hide-widgets` OFF. `ApplyTweak` (`hide-widgets`, `disable-telemetry`) and `RestoreAllDefaults` now explicitly delete `AllowNewsAndInterests` and `AllowTelemetry` values first before attempting best-effort subkey cleanup.
+- Synchronized version labels and `CurrentAppVersion` to `1.5.10`.
+
 ## [1.5.9] - 2026-12-26
 
 ### Fixed
