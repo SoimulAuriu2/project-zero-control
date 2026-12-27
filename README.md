@@ -182,5 +182,5 @@ Project Zero Control/
     <img src="docs/assets/kofi-button.png" alt="Support me on Ko-fi" height="36" />
   </a>
   <br /><br />
-  <sub>Made by <strong>SoimulAuriu</strong> &middot; <a href="https://github.com/SoimulAuriu2/project-zero">Project Zero</a> &middot; <a href="https://github.com/SoimulAuriu2/project-zero-control">Project Zero Control</a> &middot; Released under <a href="LICENSE">GPL-3.0</a></sub>
+  <sub>Made by <strong>SoimulAuriu</strong> &middot; <a href="https://github.com/SoimulAuriu2/project-zero">Project Zero</a> &middot; <a href="https://github.com/SoimulAuriu2/project-zero-control">Project Zero Control</a> &middot; <a href="https://github.com/SoimulAuriu2/project-zero-aura">ZERO AURA</a> &middot; Released under <a href="LICENSE">GPL-3.0</a></sub>
 </div>

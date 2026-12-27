@@ -2,6 +2,13 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.6] - 2026-12-27
+
+### Changed
+- **Ecosystem v1.6 release**: Synchronized `CurrentAppVersion`, assembly versions, and fallback UI labels to `1.6` alongside Project Zero `v1.6` and ZERO AURA `v1.6`.
+- **Single-repo source of truth**: `ProjectZeroControl` source code now lives exclusively in `SoimulAuriu2/project-zero-control`; `project-zero` consumes the SHA-256-verified release binary.
+- Added the unified **Project Zero Ecosystem** table and footer cross-links connecting all three repositories (`project-zero`, `project-zero-control`, `project-zero-aura`).
+
 ## [1.5.15] - 2026-12-27
 
 ### Fixed
