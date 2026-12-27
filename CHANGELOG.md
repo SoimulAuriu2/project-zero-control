@@ -2,6 +2,11 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.13] - 2026-12-27
+
+### Changed
+- Synchronized version labels and `CurrentAppVersion` to `1.5.13` alongside the Project Zero `v1.5.13` Stage 2 stability fixes.
+
 ## [1.5.12] - 2026-12-27
 
 ### Changed
