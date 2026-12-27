@@ -2,6 +2,11 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.14] - 2026-12-27
+
+### Changed
+- Synchronized version labels and `CurrentAppVersion` to `1.5.14` alongside the Project Zero `v1.5.14` first-boot Winget corner window fix.
+
 ## [1.5.13] - 2026-12-27
 
 ### Changed
