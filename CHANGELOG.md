@@ -2,6 +2,12 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.5.11] - 2026-12-27
+
+### Added
+- **Disable Windows Tips / Get Started toggle (`disable-getstarted`)**: Applies Microsoft's official `HKLM\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableGetStarted=1` policy (plus `DisableSoftLanding=1`, `DisableWindowsSpotlightWindowsWelcomeExperience=1`, `SoftLandingEnabled=0`, `SubscribedContent-310093Enabled=0`, and `ScoobeSystemSettingEnabled=0`) so Get Started never auto-launches, closes immediately if opened, and runs no background tasks on Windows 11 `24H2`/`25H2`/`26H2` without touching signed `MicrosoftWindows.Client.CBS`. Toggle OFF and `RestoreAllDefaults` revert these values cleanly.
+- Synchronized version labels and `CurrentAppVersion` to `1.5.11`.
+
 ## [1.5.10] - 2026-12-27
 
 ### Fixed
