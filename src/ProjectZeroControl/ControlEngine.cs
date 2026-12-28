@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -121,7 +122,7 @@ namespace ZeroBuilder.Control
 
     public static class ControlEngine
     {
-        public const string CurrentAppVersion = "1.6";
+        public const string CurrentAppVersion = "1.6.1";
         public static readonly string WindowsDir = GetFolderOrFallback(Environment.SpecialFolder.Windows, @"C:\Windows");
         public static readonly string ProgramFilesDir = GetFolderOrFallback(Environment.SpecialFolder.ProgramFiles, @"C:\Program Files");
         public static readonly string InstallDir = Path.Combine(ProgramFilesDir, "Project Zero");
@@ -163,6 +164,14 @@ namespace ZeroBuilder.Control
         };
 
         private static readonly HttpClient SharedHttpClient = CreateSharedHttpClient();
+
+        private const string PowerShellExe = @"WindowsPowerShell\v1.0\powershell.exe";
+
+        private static readonly object IconCacheLock = new object();
+        private static int _busyCount;
+
+        /// <summary>True while an icon rebuild or self-update runs; the process must not exit until it ends.</summary>
+        public static bool IsBusy => Volatile.Read(ref _busyCount) > 0;
 
         private static string GetFolderOrFallback(Environment.SpecialFolder folder, string fallback)
         {
@@ -282,6 +291,31 @@ namespace ZeroBuilder.Control
             public int dwProcessId, dwThreadId;
         }
 
+        private static readonly int CurrentSessionId = Process.GetCurrentProcess().SessionId;
+
+        private static Process[] GetSessionExplorers() =>
+            Process.GetProcessesByName("explorer").Where(p => p.SessionId == CurrentSessionId).ToArray();
+
+        /// <summary>True when Control was elevated with another account, so HKCU and profile folders are not the signed-in user's.</summary>
+        public static bool IsElevatedAsOtherUser(out string signedInUser, out string elevatedUser)
+        {
+            signedInUser = elevatedUser = string.Empty;
+            IntPtr token = TryCaptureExplorerPrimaryToken();
+            if (token == IntPtr.Zero) return false;
+            try
+            {
+                using (var shell = new WindowsIdentity(token))
+                using (var self = WindowsIdentity.GetCurrent())
+                {
+                    signedInUser = shell.Name;
+                    elevatedUser = self.Name;
+                    return shell.User != self.User;
+                }
+            }
+            catch { return false; }
+            finally { CloseHandle(token); }
+        }
+
         private static IntPtr TryCaptureExplorerPrimaryToken()
         {
             const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -295,7 +329,7 @@ namespace ZeroBuilder.Control
             Process[] procs = Array.Empty<Process>();
             try
             {
-                procs = Process.GetProcessesByName("explorer");
+                procs = GetSessionExplorers();
                 if (procs.Length == 0) return IntPtr.Zero;
                 hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, procs[0].Id);
                 if (hProc == IntPtr.Zero) return IntPtr.Zero;
@@ -627,6 +661,18 @@ namespace ZeroBuilder.Control
             }
         }
 
+        private static (string Path, string Ico, int ResId)[] GetIconFolders() =>
+            new (string Path, string Ico, int ResId)[]
+            {
+                (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "folder-desktop.ico", -21769),
+                (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "folder-documents.ico", -21770),
+                (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "folder-downloads.ico", -21798),
+                (Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "folder-pictures.ico", -21779),
+                (Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "folder-music.ico", -21790),
+                (Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "folder-videos.ico", -21791),
+                (Environment.GetFolderPath(Environment.SpecialFolder.Favorites), "folder-favorites.ico", -21796)
+            };
+
         public static bool SyncIcons(bool rebuildCache, bool restartExplorer)
         {
             if (!Directory.Exists(IconsDir)) return false;
@@ -665,16 +711,7 @@ namespace ZeroBuilder.Control
                 }
             }
 
-            var folders = new (string Path, string Ico, int ResId)[]
-            {
-                (Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "folder-desktop.ico", -21769),
-                (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "folder-documents.ico", -21770),
-                (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "folder-downloads.ico", -21798),
-                (Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "folder-pictures.ico", -21779),
-                (Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "folder-music.ico", -21790),
-                (Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "folder-videos.ico", -21791),
-                (Environment.GetFolderPath(Environment.SpecialFolder.Favorites), "folder-favorites.ico", -21796)
-            };
+            var folders = GetIconFolders();
 
             foreach (var f in folders)
             {
@@ -708,6 +745,11 @@ namespace ZeroBuilder.Control
                 SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
                 RunProcess("ie4uinit.exe", "-show", 8000);
             }
+
+            // Icons are in use now, so the scheduled sync must not skip this PC.
+            var state = DetectInstalledState();
+            if (!state.IconPack.Equals("ProjectZeroMinimal", StringComparison.OrdinalIgnoreCase))
+                SaveInstalledVersion(state.Version, "ProjectZeroMinimal", state.IconTintHex);
             return true;
         }
 
@@ -756,7 +798,7 @@ namespace ZeroBuilder.Control
         {
             try
             {
-                foreach (var p in Process.GetProcessesByName("explorer"))
+                foreach (var p in GetSessionExplorers())
                 {
                     try { p.Kill(); p.WaitForExit(3000); } catch { }
                 }
@@ -764,13 +806,13 @@ namespace ZeroBuilder.Control
                 // Give Windows AutoRestartShell a moment to respawn Explorer unelevated
                 for (int i = 0; i < 10; i++)
                 {
-                    if (Process.GetProcessesByName("explorer").Length > 0) return;
+                    if (GetSessionExplorers().Length > 0) return;
                     Thread.Sleep(150);
                 }
 
-                if (Process.GetProcessesByName("explorer").Length == 0)
+                if (GetSessionExplorers().Length == 0)
                 {
-                    Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(Path.Combine(WindowsDir, "explorer.exe")) { UseShellExecute = true });
                 }
             }
             catch { }
@@ -825,8 +867,17 @@ namespace ZeroBuilder.Control
 
         public static void ClearAndRefreshIconCache(bool restartExplorer)
         {
+            Interlocked.Increment(ref _busyCount);
+            try
+            {
+                lock (IconCacheLock) ClearAndRefreshIconCacheCore(restartExplorer);
+            }
+            finally { Interlocked.Decrement(ref _busyCount); }
+        }
+
+        private static void ClearAndRefreshIconCacheCore(bool restartExplorer)
+        {
             const string winlogonKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
-            int? prevAutoRestart = null;
             IntPtr explorerToken = IntPtr.Zero;
 
             try
@@ -838,19 +889,15 @@ namespace ZeroBuilder.Control
                     {
                         using (var wl = Registry.LocalMachine.OpenSubKey(winlogonKey, true))
                         {
-                            if (wl != null)
-                            {
-                                if (wl.GetValue("AutoRestartShell") is int v) prevAutoRestart = v;
-                                wl.SetValue("AutoRestartShell", 0, RegistryValueKind.DWord);
-                            }
+                            wl?.SetValue("AutoRestartShell", 0, RegistryValueKind.DWord);
                         }
                     }
                     catch { }
 
-                    RunProcess("taskkill.exe", "/f /im explorer.exe", 5000);
+                    RunProcess("taskkill.exe", $"/f /fi \"SESSION eq {CurrentSessionId}\" /im explorer.exe", 5000);
                     for (int i = 0; i < 20; i++)
                     {
-                        var running = Process.GetProcessesByName("explorer");
+                        var running = GetSessionExplorers();
                         int count = running.Length;
                         foreach (var p in running) { try { p.Dispose(); } catch { } }
                         if (count == 0) break;
@@ -887,14 +934,14 @@ namespace ZeroBuilder.Control
                     {
                         using (var wl = Registry.LocalMachine.OpenSubKey(winlogonKey, true))
                         {
-                            if (wl != null) wl.SetValue("AutoRestartShell", prevAutoRestart ?? 1, RegistryValueKind.DWord);
+                            wl?.SetValue("AutoRestartShell", 1, RegistryValueKind.DWord);
                         }
                     }
                     catch { }
 
                     try
                     {
-                        var running = Process.GetProcessesByName("explorer");
+                        var running = GetSessionExplorers();
                         int count = running.Length;
                         foreach (var p in running) { try { p.Dispose(); } catch { } }
                         if (count == 0)
@@ -1024,38 +1071,38 @@ namespace ZeroBuilder.Control
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 Path.Combine(sysDrive + @"\", @"Users\Default")
             };
-            foreach (var prof in profileRoots)
+            var names = new[] { "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites" };
+            // The real (possibly OneDrive-redirected) folders SyncIcons writes to, plus the plain profile paths.
+            var iconDirs = GetIconFolders().Select(f => f.Path)
+                .Concat(profileRoots.SelectMany(prof => names.Select(name => Path.Combine(prof, name))));
+            foreach (var dir in iconDirs)
             {
-                if (string.IsNullOrWhiteSpace(prof) || !Directory.Exists(prof)) continue;
-                foreach (var name in new[] { "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites" })
+                try
                 {
-                    try
+                    if (!Path.IsPathRooted(dir)) continue;
+                    string ini = Path.Combine(dir, "desktop.ini");
+                    if (!File.Exists(ini)) continue;
+                    var lines = File.ReadAllLines(ini, Encoding.Unicode);
+                    if (!lines.Any(l => l.IndexOf(@"ProjectZero\Icons", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                    File.SetAttributes(ini, FileAttributes.Normal);
+                    var kept = lines.Where(l => !l.StartsWith("IconResource=", StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (kept.Any(l => l.StartsWith("LocalizedResourceName=", StringComparison.OrdinalIgnoreCase)))
                     {
-                        string dir = Path.Combine(prof, name);
-                        string ini = Path.Combine(dir, "desktop.ini");
-                        if (!File.Exists(ini)) continue;
-                        var lines = File.ReadAllLines(ini, Encoding.Unicode);
-                        if (!lines.Any(l => l.IndexOf(@"ProjectZero\Icons", StringComparison.OrdinalIgnoreCase) >= 0)) continue;
-                        File.SetAttributes(ini, FileAttributes.Normal);
-                        var kept = lines.Where(l => !l.StartsWith("IconResource=", StringComparison.OrdinalIgnoreCase)).ToList();
-                        if (kept.Any(l => l.StartsWith("LocalizedResourceName=", StringComparison.OrdinalIgnoreCase)))
-                        {
-                            File.WriteAllLines(ini, kept, Encoding.Unicode);
-                            File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
-                        }
-                        else
-                        {
-                            File.Delete(ini);
-                        }
+                        File.WriteAllLines(ini, kept, Encoding.Unicode);
+                        File.SetAttributes(ini, FileAttributes.Hidden | FileAttributes.System);
                     }
-                    catch { }
+                    else
+                    {
+                        File.Delete(ini);
+                    }
                 }
+                catch { }
             }
 
             RestoreShortcutIcons();
 
             var state = DetectInstalledState();
-            SaveInstalledVersion(state.Version == "Not installed" ? CurrentAppVersion : state.Version, "WindowsDefault", "Default");
+            if (state.Version != "Not installed") SaveInstalledVersion(state.Version, "WindowsDefault", "Default");
             ClearAndRefreshIconCache(restartExplorer: true);
         }
 
@@ -1244,6 +1291,32 @@ namespace ZeroBuilder.Control
             }
         }
 
+        // The staged file must be on the same volume as the target; a running target exe is fine.
+        private static void SwapInstalledExe(string stagedExe, string targetExe)
+        {
+            if (!File.Exists(targetExe))
+            {
+                File.Move(stagedExe, targetExe);
+                return;
+            }
+
+            string oldPath = targetExe + ".old";
+            try { if (File.Exists(oldPath)) { ClearReadOnly(oldPath); File.Delete(oldPath); } } catch { }
+            ClearReadOnly(targetExe);
+            try
+            {
+                File.Replace(stagedExe, targetExe, oldPath, ignoreMetadataErrors: true);
+            }
+            catch
+            {
+                if (!File.Exists(targetExe) && File.Exists(oldPath))
+                {
+                    try { File.Move(oldPath, targetExe); } catch { }
+                }
+                throw;
+            }
+        }
+
         public static async Task<(bool Ok, string Message)> ApplyGitHubUpdateAsync(
             ReleaseCheckResult release,
             Action<int, string> reportProgress)
@@ -1262,6 +1335,7 @@ namespace ZeroBuilder.Control
             string tempDir = Path.Combine(stagingRoot, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
 
+            Interlocked.Increment(ref _busyCount);
             try
             {
                 using (var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3)))
@@ -1369,33 +1443,7 @@ namespace ZeroBuilder.Control
                     Directory.CreateDirectory(InstallDir);
                     string newCtrl = Path.Combine(extractDir, "ProjectZeroControl.exe");
                     string targetCtrl = Path.Combine(InstallDir, "ProjectZeroControl.exe");
-                    if (File.Exists(newCtrl))
-                    {
-                        string selfPath = Assembly.GetExecutingAssembly().Location;
-                        string? movedOldPath = null;
-                        if (string.Equals(Path.GetFullPath(selfPath), Path.GetFullPath(targetCtrl), StringComparison.OrdinalIgnoreCase))
-                        {
-                            string oldPath = targetCtrl + ".old";
-                            try { if (File.Exists(oldPath)) { ClearReadOnly(oldPath); File.Delete(oldPath); } } catch { }
-                            ClearReadOnly(targetCtrl);
-                            File.Move(targetCtrl, oldPath);
-                            movedOldPath = oldPath;
-                        }
-                        try
-                        {
-                            ClearReadOnly(targetCtrl);
-                            File.Copy(newCtrl, targetCtrl, overwrite: true);
-                            ClearReadOnly(targetCtrl);
-                        }
-                        catch
-                        {
-                            if (movedOldPath != null && File.Exists(movedOldPath) && !File.Exists(targetCtrl))
-                            {
-                                try { File.Move(movedOldPath, targetCtrl); } catch { }
-                            }
-                            throw;
-                        }
-                    }
+                    if (File.Exists(newCtrl)) SwapInstalledExe(newCtrl, targetCtrl);
 
                     string smDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "Project Zero");
                     Directory.CreateDirectory(smDir);
@@ -1419,6 +1467,7 @@ namespace ZeroBuilder.Control
             {
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
                 try { if (Directory.Exists(stagingRoot) && Directory.GetFileSystemEntries(stagingRoot).Length == 0) Directory.Delete(stagingRoot); } catch { }
+                Interlocked.Decrement(ref _busyCount);
             }
         }
 
@@ -1492,11 +1541,7 @@ namespace ZeroBuilder.Control
                     if (enable) Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0, RegistryValueKind.DWord);
                     else
                     {
-                        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableGetStarted", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableSoftLanding", false); } catch { }
-            try { Registry.CurrentUser.OpenSubKey(@"Software\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableWindowsSpotlightWindowsWelcomeExperience", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh", true)?.DeleteValue("AllowNewsAndInterests", false); } catch { }
-                        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Dsh", false); } catch { }
+                        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh", true)?.DeleteValue("AllowNewsAndInterests", false); } catch { }
                     }
                     break;
                 case "taskbar-left":
@@ -1512,8 +1557,7 @@ namespace ZeroBuilder.Control
                     }
                     else
                     {
-                        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", true)?.DeleteValue("AllowTelemetry", false); } catch { }
-                        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", false); } catch { }
+                        try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", "MaxTelemetryAllowed"); } catch { }
                         try
                         {
                             using (var dc = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection", true))
@@ -1534,7 +1578,7 @@ namespace ZeroBuilder.Control
                     }
                     else
                     {
-                        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", false); } catch { }
+                        try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy"); } catch { }
                         try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableTailoredExperiencesWithDiagnosticData", false); } catch { }
                     }
                     Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", enable ? 0 : 1, RegistryValueKind.DWord);
@@ -1598,8 +1642,8 @@ namespace ZeroBuilder.Control
                     }
                     else
                     {
-                        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", false); } catch { }
-                        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Policies\Microsoft\Windows\WindowsCopilot", false); } catch { }
+                        try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"); } catch { }
+                        try { DeleteValues(Registry.CurrentUser, @"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"); } catch { }
                     }
                     Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowCopilotButton", enable ? 0 : 1, RegistryValueKind.DWord);
                     break;
@@ -1630,11 +1674,16 @@ namespace ZeroBuilder.Control
                         Registry.SetValue(ek, "ShowRecommendationsEnabled", 0, RegistryValueKind.DWord);
                         Registry.SetValue(ek, "PromotionalTabsEnabled", 0, RegistryValueKind.DWord);
                     }
-                    else { try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Edge", false); } catch { } }
+                    else
+                    {
+                        DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Edge",
+                            "StartupBoostEnabled", "BackgroundModeEnabled", "HubsSidebarEnabled", "EdgeShoppingAssistantEnabled",
+                            "HideFirstRunExperience", "AutoImportAtFirstRun", "ShowRecommendationsEnabled", "PromotionalTabsEnabled");
+                    }
                     break;
                 case "disable-gamedvr":
                     if (enable) Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0, RegistryValueKind.DWord);
-                    else { try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\GameDVR", false); } catch { } }
+                    else { try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR"); } catch { } }
                     Registry.SetValue(@"HKEY_CURRENT_USER\System\GameConfigStore", "GameDVR_Enabled", enable ? 0 : 1, RegistryValueKind.DWord);
                     Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", enable ? 0 : 1, RegistryValueKind.DWord);
                     break;
@@ -1654,14 +1703,16 @@ namespace ZeroBuilder.Control
                 case "storage-sense":
                     if (!enable)
                     {
-                        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\StorageSense", false); } catch { }
+                        // Policy values written by Project Zero setup; they override the per-user switch below.
+                        try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\StorageSense", "AllowStorageSenseGlobal", "ConfigStorageSenseGlobalCadence", "AllowStorageSenseTemporaryFilesCleanup"); } catch { }
                     }
                     const string ssKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy";
                     Registry.SetValue(ssKey, "01", enable ? 1 : 0, RegistryValueKind.DWord);
                     Registry.SetValue(ssKey, "2048", enable ? 1 : 0, RegistryValueKind.DWord);
                     Registry.SetValue(ssKey, "04", enable ? 1 : 0, RegistryValueKind.DWord);
-                    Registry.SetValue(ssKey, "08", enable ? 1 : 0, RegistryValueKind.DWord);
-                    Registry.SetValue(ssKey, "256", enable ? 1 : 0, RegistryValueKind.DWord);
+                    // Undo the 1-day Recycle Bin cleanup that earlier versions set; any other user choice stays.
+                    if (ReadDword(ssKey, "256", 0) == 1)
+                        DeleteValues(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy", "08", "256");
                     break;
                 case "compact-explorer":
                     Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "UseCompactMode", enable ? 1 : 0, RegistryValueKind.DWord);
@@ -1710,7 +1761,7 @@ namespace ZeroBuilder.Control
                     break;
                 case "delivery-opt-lan":
                     if (enable) Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 1, RegistryValueKind.DWord);
-                    else { try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", false); } catch { } }
+                    else DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode");
                     break;
                 case "disable-remote-assist":
                     if (enable) Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services", "fAllowToGetHelp", 0, RegistryValueKind.DWord);
@@ -1725,14 +1776,7 @@ namespace ZeroBuilder.Control
                     }
                     else
                     {
-                        try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableGetStarted", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableSoftLanding", false); } catch { }
-            try { Registry.CurrentUser.OpenSubKey(@"Software\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableWindowsSpotlightWindowsWelcomeExperience", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh", true)?.DeleteValue("AllowNewsAndInterests", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Dsh", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", true)?.DeleteValue("AllowTelemetry", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", false); } catch { }
+                        try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", "DisableLocation"); } catch { }
                         Registry.SetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location", "Value", "Allow", RegistryValueKind.String);
                         Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location", "Value", "Allow", RegistryValueKind.String);
                     }
@@ -1758,6 +1802,16 @@ namespace ZeroBuilder.Control
                 if (File.Exists(oldPath)) { ClearReadOnly(oldPath); File.Delete(oldPath); }
             }
             catch { }
+        }
+
+        // Never delete a whole policy key: it can hold values set by the user or an administrator.
+        private static void DeleteValues(RegistryKey hive, string path, params string[] names)
+        {
+            using (var key = hive.OpenSubKey(path, true))
+            {
+                if (key == null) return;
+                foreach (var name in names) key.DeleteValue(name, false);
+            }
         }
 
         private static bool SubKeyExists(RegistryKey root, string subKey)
@@ -1800,7 +1854,7 @@ namespace ZeroBuilder.Control
             return null;
         }
 
-        public static Task<string> RepairSettingsAppAsync() => Task.Run(() =>
+        public static Task<(bool Ok, string Message)> RepairSettingsAppAsync() => Task.Run(() =>
         {
             try
             {
@@ -1810,8 +1864,13 @@ namespace ZeroBuilder.Control
                 }
             }
             catch { }
-            RunProcess("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"Get-AppxPackage windows.immersivecontrolpanel | Reset-AppxPackage\"", 20000);
-            return "Cleared legacy AppPrivacy background policy and reset the Windows Settings app.";
+            int code = RunProcess(PowerShellExe, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"$ErrorActionPreference='Stop'; $p = Get-AppxPackage windows.immersivecontrolpanel; if (-not $p) { exit 2 }; $p | Reset-AppxPackage\"", 120000);
+            return code switch
+            {
+                0 => (true, "Cleared legacy AppPrivacy background policy and reset the Windows Settings app."),
+                -1 => (false, "Settings repair did not finish: PowerShell timed out or could not start."),
+                _ => (false, $"Settings app could not be reset (PowerShell exit code {code}).")
+            };
         });
 
         public static HashSet<string> DetectInstalledStarterApps()
@@ -1990,7 +2049,6 @@ namespace ZeroBuilder.Control
             {
                 int pid = process.Id;
                 string tk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\taskkill.exe");
-                if (!File.Exists(tk)) tk = "taskkill.exe";
                 using (var killer = new Process())
                 {
                     killer.StartInfo = new ProcessStartInfo
@@ -2191,7 +2249,7 @@ namespace ZeroBuilder.Control
                 });
                 var errTask = p.StandardError.ReadToEndAsync();
 
-                var deadline = DateTime.UtcNow.AddMinutes(5);
+                var deadline = DateTime.UtcNow.AddMinutes(30);
                 while (!p.WaitForExit(250))
                 {
                     if (ct.IsCancellationRequested || DateTime.UtcNow > deadline)
@@ -2296,7 +2354,18 @@ namespace ZeroBuilder.Control
             if (!File.Exists(script)) script = Path.Combine(SetupDir, "Restore-Defaults.ps1");
             if (File.Exists(script))
             {
-                RunProcess("powershell.exe", $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"", 30000);
+                // -IconsOnly: the script's policy section deletes whole policy keys; values are reverted below instead.
+                try
+                {
+                    RunProcess(PowerShellExe, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -IconsOnly", 600000);
+                }
+                finally
+                {
+                    // If the script was cut off, its Default-user hive stays mounted and locks new profile creation.
+                    if (SubKeyExists(Registry.LocalMachine, "PZ_RESTORE_DEF")) RunProcess("reg.exe", @"unload HKLM\PZ_RESTORE_DEF", 10000);
+                }
+                try { Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1, RegistryValueKind.DWord); } catch { }
+                try { Registry.SetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_IrisRecommendations", 1, RegistryValueKind.DWord); } catch { }
             }
             // Clear Group Policies that override ConsentStore (camera, mic, location) and other optional policies
             try
@@ -2309,14 +2378,11 @@ namespace ZeroBuilder.Control
                 }
             }
             catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableGetStarted", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableSoftLanding", false); } catch { }
+            try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\CloudContent", "DisableGetStarted", "DisableSoftLanding", "DisableCloudOptimizedContent"); } catch { }
             try { Registry.CurrentUser.OpenSubKey(@"Software\Policies\Microsoft\Windows\CloudContent", true)?.DeleteValue("DisableWindowsSpotlightWindowsWelcomeExperience", false); } catch { }
             try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh", true)?.DeleteValue("AllowNewsAndInterests", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Dsh", false); } catch { }
-            try { Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", true)?.DeleteValue("AllowTelemetry", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\DataCollection", false); } catch { }
-            try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", false); } catch { }
+            try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", "MaxTelemetryAllowed"); } catch { }
+            try { DeleteValues(Registry.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\LocationAndSensors", "DisableLocation"); } catch { }
             try
             {
                 using (var sys = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\System", true))
@@ -2595,8 +2661,11 @@ namespace ZeroBuilder.Control
             }
         }
 
+        // A .lnk may be an NTFS hard link into WinSxS, so never save in place: edit a sibling copy
+        // (sibling so it keeps the folder's ACL), delete the name, then move the copy in.
         private static void SetShortcutIcon(string lnkPath, string iconLoc)
         {
+            string tmp = Path.Combine(Path.GetDirectoryName(lnkPath)!, "~pz" + Guid.NewGuid().ToString("N") + ".lnk");
             object? wsh = null;
             object? sc = null;
             try
@@ -2605,14 +2674,20 @@ namespace ZeroBuilder.Control
                 if (st == null) return;
                 wsh = Activator.CreateInstance(st);
                 if (wsh == null) return;
-                sc = st.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, wsh, new object[] { lnkPath });
+                File.Copy(lnkPath, tmp);
+                sc = st.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, wsh, new object[] { tmp });
                 if (sc == null) return;
                 sc.GetType().InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { iconLoc });
                 sc.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+                File.Delete(lnkPath);
+                try { File.Move(tmp, lnkPath); }
+                catch { File.Copy(tmp, lnkPath, true); }
             }
             catch { }
             finally
             {
+                // Keep the copy if it is the only one left.
+                try { if (File.Exists(lnkPath) && File.Exists(tmp)) File.Delete(tmp); } catch { }
                 ReleaseComObjectSafe(sc);
                 ReleaseComObjectSafe(wsh);
             }
@@ -2645,13 +2720,14 @@ namespace ZeroBuilder.Control
             }
         }
 
+        // file is relative to System32: a bare name would be looked up next to our (elevated) exe first.
         private static int RunProcess(string file, string args, int timeoutMs)
         {
             try
             {
                 using (var p = Process.Start(new ProcessStartInfo
                 {
-                    FileName = file,
+                    FileName = Path.Combine(Environment.SystemDirectory, file),
                     Arguments = args,
                     UseShellExecute = false,
                     CreateNoWindow = true,

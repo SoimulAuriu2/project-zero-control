@@ -2,6 +2,14 @@
 
 All notable changes to **Project Zero Control** are documented in this file. Every released version is listed individually from newest to oldest.
 
+## [1.6.1] - 2026-12-28
+
+### Fixed
+- **Startup crash handling:** Added global exception guards and safer startup initialization in `App.xaml.cs` and `MainWindow.xaml.cs`.
+- **Self-update safety:** Hardened in-app self-update handling and verification in `ControlEngine.cs`.
+- **Registry restore bugs:** Fixed registry restore behavior when reverting tweaks in `ControlEngine.cs`.
+- Synchronized `CurrentAppVersion`, assembly versions, and fallback UI labels to `1.6.1`.
+
 ## [1.6] - 2026-12-27
 
 ### Changed

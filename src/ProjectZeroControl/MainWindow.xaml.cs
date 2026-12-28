@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -152,6 +153,33 @@ namespace ZeroBuilder.Control
         }
 
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+        private bool RejectIfBusy()
+        {
+            if (!ControlEngine.IsBusy) return false;
+            ShowToast("Still updating or rebuilding icons. Please wait for it to finish.", AmberBrush);
+            return true;
+        }
+
+        // Per-user settings go to the account that approved the UAC prompt; never do that silently.
+        private static bool RejectIfOtherUser()
+        {
+            if (!ControlEngine.IsElevatedAsOtherUser(out string signedIn, out string elevated)) return false;
+            return MessageBox.Show(
+                $"You are signed in as {signedIn}, but Control is running as {elevated}.\n\n" +
+                $"Per-user tweaks and icons would be applied to {elevated}, not to your account. System-wide settings still affect everyone.\n\nContinue anyway?",
+                "Different administrator account",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) != MessageBoxResult.Yes;
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            // Exiting now would kill the worker thread and skip its cleanup (Explorer restart, exe swap).
+            if (RejectIfBusy()) e.Cancel = true;
+            base.OnClosing(e);
+        }
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
@@ -540,6 +568,7 @@ namespace ZeroBuilder.Control
 
         private async void BtnApplyUpdate_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy() || RejectIfOtherUser()) return;
             if (_latestRelease == null || !_latestRelease.IsUpdateAvailable || _appliedLatestUpdate) return;
             BtnApplyUpdate.IsEnabled = false;
             BtnCheckUpdates.IsEnabled = false;
@@ -598,6 +627,7 @@ namespace ZeroBuilder.Control
 
         private void BtnRestartControl_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy()) return;
             try
             {
                 string exe = Path.Combine(ControlEngine.InstallDir, "ProjectZeroControl.exe");
@@ -640,6 +670,7 @@ namespace ZeroBuilder.Control
 
         private async void BtnSyncIcons_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy() || RejectIfOtherUser()) return;
             var btn = sender as Button;
             if (btn != null) btn.IsEnabled = false;
             try
@@ -658,6 +689,7 @@ namespace ZeroBuilder.Control
 
         private async void BtnRestoreIcons_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy() || RejectIfOtherUser()) return;
             var btn = sender as Button;
             if (btn != null) btn.IsEnabled = false;
             try
@@ -744,6 +776,7 @@ namespace ZeroBuilder.Control
 
         private async void BtnRestartExplorer_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy()) return;
             var btn = sender as Button;
             if (btn != null) btn.IsEnabled = false;
             BannerRestartExplorer.Visibility = Visibility.Collapsed;
@@ -846,12 +879,13 @@ namespace ZeroBuilder.Control
         private async void BtnRepairSettings_Click(object sender, RoutedEventArgs e)
         {
             TxtStatus.Text = "Repairing Settings app...";
-            string msg = await ControlEngine.RepairSettingsAppAsync();
-            ShowToast(msg);
+            var (ok, msg) = await ControlEngine.RepairSettingsAppAsync();
+            ShowToast(msg, ok ? EmeraldBrush : RoseBrush);
         }
 
         private async void BtnRestoreAll_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy() || RejectIfOtherUser()) return;
             if (MessageBox.Show(
                 "Restore all Project Zero icons and optional policies back to stock Windows 11 defaults?\n\nYour personal files, installed apps, Defender, Store, and Windows Update will remain untouched.",
                 "Restore Stock Defaults",
@@ -1038,6 +1072,7 @@ namespace ZeroBuilder.Control
 
         private async void BtnApplyAllChanges_Click(object sender, RoutedEventArgs e)
         {
+            if (RejectIfBusy() || RejectIfOtherUser()) return;
             if (_isApplyingReview) return;
 
             var tweaksToApply = _allTweaks
@@ -1197,7 +1232,7 @@ namespace ZeroBuilder.Control
             try
             {
                 Directory.CreateDirectory(ControlEngine.InstallDir);
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{ControlEngine.InstallDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Path.Combine(ControlEngine.WindowsDir, "explorer.exe"), $"\"{ControlEngine.InstallDir}\"") { UseShellExecute = true });
             }
             catch { }
         }
@@ -1207,7 +1242,7 @@ namespace ZeroBuilder.Control
             try
             {
                 Directory.CreateDirectory(ControlEngine.LogsDir);
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{ControlEngine.LogsDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Path.Combine(ControlEngine.WindowsDir, "explorer.exe"), $"\"{ControlEngine.LogsDir}\"") { UseShellExecute = true });
             }
             catch { }
         }
